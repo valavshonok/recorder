@@ -64,6 +64,9 @@ async function loadPublicUsers() {
 
 function renderUsers() {
   const query = $("userSearch").value.trim().toLocaleLowerCase("ru-RU");
+  if (query === "") {
+    return;
+  }
   const matches = publicUsers
     .filter((user) =>
       String(user.name || "")

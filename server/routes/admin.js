@@ -350,6 +350,7 @@ export function createAdminRouter() {
 
       try {
         await fs.rm(tempPath, { force: true });
+        console.log(`Temporary file deleted: ${tempPath}`);
       } catch (error) {
         console.error("TEMP FILE DELETE ERROR:", error);
       }
@@ -372,19 +373,16 @@ export function createAdminRouter() {
 
       await fs.access(fullPath);
 
-      // Создаём временную директорию.
       const tmpDir = safeStoredPath(directories.recordings, "tmp");
 
       await fs.mkdir(tmpDir, { recursive: true });
 
-      // Уникальное имя временного файла.
       const tempFilename = `.${path.basename(recording.filename)}.${randomUUID()}.final.webm`;
 
       tempPath = safeStoredPath(tmpDir, tempFilename);
 
       console.log(`Preparing recording download: ${recording.filename}`);
 
-      // Пересобираем WebM без перекодирования.
       await execFileAsync(
         "ffmpeg",
         [
@@ -405,7 +403,6 @@ export function createAdminRouter() {
         },
       );
 
-      // Проверяем результат.
       const stats = await fs.stat(tempPath);
 
       if (!stats.isFile() || stats.size === 0) {
@@ -416,27 +413,49 @@ export function createAdminRouter() {
         `Finalized recording ready: ${tempFilename} (${stats.size} bytes)`,
       );
 
-      // Удаляем временный файл после завершения запроса,
-      // включая досрочное отключение клиента.
-      res.on("close", cleanup);
+      res.setHeader("Content-Type", "video/webm");
+      res.setHeader("Content-Length", stats.size);
 
-      res.download(tempPath, recording.filename, async (error) => {
+      const safeFilename = encodeURIComponent(recording.filename);
+
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename*=UTF-8''${safeFilename}`,
+      );
+
+      const stream = createReadStream(tempPath);
+
+      stream.on("error", async (error) => {
+        console.error("DOWNLOAD STREAM ERROR:", error);
+
         await cleanup();
 
-        if (error) {
-          console.error("RECORDING DOWNLOAD ERROR:", error);
-
-          if (!res.headersSent) {
-            res.status(500).json({
-              error: "Не удалось скачать запись",
-            });
-          }
+        if (!res.headersSent) {
+          res.status(500).json({
+            error: "Ошибка чтения файла",
+          });
+        } else {
+          res.destroy(error);
         }
       });
+
+      stream.on("close", async () => {
+        await cleanup();
+      });
+
+      res.on("close", () => {
+        if (!res.writableFinished) {
+          console.log("Download connection interrupted");
+          stream.destroy();
+          void cleanup();
+        }
+      });
+
+      stream.pipe(res);
     } catch (error) {
       await cleanup();
 
-      console.error("RECORDING DOWNLOAD PREPARATION ERROR:", error);
+      console.error("RECORDING DOWNLOAD ERROR:", error);
 
       if (res.headersSent) {
         return res.destroy(error);
