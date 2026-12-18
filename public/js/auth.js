@@ -1,5 +1,6 @@
 import { api, getToken, saveToken, clearToken } from "./api.js";
 import { $, showScreen, setGlobalStatus, escapeHtml } from "./ui.js";
+import { stopRecorderOnLogout } from "./recorder.js";
 
 let publicUsers = [];
 let selectedUser = null;
@@ -7,7 +8,16 @@ let pairingPollTimer = null;
 let activePairingId = null;
 
 export async function initAuth() {
-  $("userSearch").addEventListener("input", renderUsers);
+  $("userSearch").addEventListener("input", () => {
+    const query = $("userSearch").value.trim();
+
+    if (!query) {
+      $("usersList").innerHTML = "";
+      return;
+    }
+
+    renderUsers(query);
+  });
   $("cancelPairingButton").addEventListener("click", cancelPairing);
   $("logoutButton").addEventListener("click", logout);
 
@@ -19,7 +29,7 @@ export async function initAuth() {
       const { data } = await api("/auth/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: savedUserId })
+        body: JSON.stringify({ userId: savedUserId }),
       });
       if (data?.valid && data.user) {
         enterCabinet(data.user);
@@ -43,16 +53,24 @@ async function loadPublicUsers() {
     showScreen("authScreen");
     setGlobalStatus("Выбери свою учётную запись");
   } catch (error) {
-    setGlobalStatus(`Не удалось загрузить пользователей: ${error.message}`, "error");
-    $("usersList").innerHTML = `<p class="muted">Не удалось загрузить список. Обнови страницу.</p>`;
+    setGlobalStatus(
+      `Не удалось загрузить пользователей: ${error.message}`,
+      "error",
+    );
+    $("usersList").innerHTML =
+      `<p class="muted">Не удалось загрузить список. Обнови страницу.</p>`;
   }
 }
 
 function renderUsers() {
   const query = $("userSearch").value.trim().toLocaleLowerCase("ru-RU");
-  const matches = publicUsers.filter(user =>
-    String(user.name || "").toLocaleLowerCase("ru-RU").includes(query)
-  ).slice(0, 10);
+  const matches = publicUsers
+    .filter((user) =>
+      String(user.name || "")
+        .toLocaleLowerCase("ru-RU")
+        .includes(query),
+    )
+    .slice(0, 10);
 
   const container = $("usersList");
   container.innerHTML = "";
@@ -83,7 +101,7 @@ async function selectUser(user) {
       const { data } = await api("/auth/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id })
+        body: JSON.stringify({ userId: user.id }),
       });
 
       if (data?.valid) {
@@ -109,7 +127,7 @@ async function beginPairing(user) {
     const { data } = await api("/auth/pairing/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id })
+      body: JSON.stringify({ userId: user.id }),
     });
 
     if (!data.pairingId || !data.qrPayload) {
@@ -121,10 +139,13 @@ async function beginPairing(user) {
     if (!window.QRCode) throw new Error("Библиотека QR-кодов не загрузилась");
 
     new QRCode($("pairingQr"), {
-      text: typeof data.qrPayload === "string" ? data.qrPayload : JSON.stringify(data.qrPayload),
+      text:
+        typeof data.qrPayload === "string"
+          ? data.qrPayload
+          : JSON.stringify(data.qrPayload),
       width: 220,
       height: 220,
-      correctLevel: QRCode.CorrectLevel.M
+      correctLevel: QRCode.CorrectLevel.M,
     });
 
     $("pairingState").textContent = "Ожидаем подтверждения администратора...";
@@ -150,7 +171,9 @@ async function checkPairing() {
   if (!activePairingId) return;
 
   try {
-    const { data } = await api(`/auth/pairing/${encodeURIComponent(activePairingId)}`);
+    const { data } = await api(
+      `/auth/pairing/${encodeURIComponent(activePairingId)}`,
+    );
     if (data.status === "approved" && data.token) {
       stopPairingPolling();
       saveToken(data.token);
@@ -159,9 +182,10 @@ async function checkPairing() {
       enterCabinet(data.user || selectedUser);
     } else if (data.status === "expired" || data.status === "rejected") {
       stopPairingPolling();
-      $("pairingState").textContent = data.status === "expired"
-        ? "Время действия QR-кода истекло. Вернись и попробуй снова."
-        : "Запрос отклонён администратором.";
+      $("pairingState").textContent =
+        data.status === "expired"
+          ? "Время действия QR-кода истекло. Вернись и попробуй снова."
+          : "Запрос отклонён администратором.";
     }
   } catch (error) {
     // Кратковременная сетевая ошибка не прекращает polling.
@@ -174,7 +198,9 @@ async function cancelPairing() {
 
   if (activePairingId) {
     try {
-      await api(`/auth/pairing/${encodeURIComponent(activePairingId)}`, { method: "DELETE" });
+      await api(`/auth/pairing/${encodeURIComponent(activePairingId)}`, {
+        method: "DELETE",
+      });
     } catch (error) {
       console.warn("Не удалось отменить pairing на сервере", error);
     }
@@ -195,6 +221,7 @@ export function enterCabinet(user) {
 }
 
 export async function logout() {
+  await stopRecorderOnLogout();
   stopPairingPolling();
   window.dispatchEvent(new Event("recorder:logout"));
   try {
@@ -211,7 +238,10 @@ window.addEventListener("recorder:auth-error", () => {
     clearToken();
     stopPairingPolling();
     showScreen("authScreen");
-    setGlobalStatus("Сессия недействительна. Выбери пользователя и привяжи устройство заново.", "error");
+    setGlobalStatus(
+      "Сессия недействительна. Выбери пользователя и привяжи устройство заново.",
+      "error",
+    );
     loadPublicUsers();
   }
 });

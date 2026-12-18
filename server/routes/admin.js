@@ -1,24 +1,58 @@
 import { Router } from "express";
 import multer from "multer";
 import fs from "node:fs/promises";
-import { randomId, randomToken, users, tokenToUser, createUser, adminUser, publicUser, pairings, challenges, cleanupExpiredPairings } from "../state.js";
+import {
+  randomId,
+  randomToken,
+  users,
+  tokenToUser,
+  createUser,
+  adminUser,
+  publicUser,
+  pairings,
+  challenges,
+  cleanupExpiredPairings,
+} from "../state.js";
 import { config } from "../config.js";
 import {
-  directories, metadataPaths, readJson, saveFilesMetadata,
-  saveRecordingsMetadata, safeStoredPath
+  directories,
+  metadataPaths,
+  readJson,
+  saveFilesMetadata,
+  saveRecordingsMetadata,
+  safeStoredPath,
 } from "../storage.js";
 import { activeRecordings } from "./recordings.js";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { createReadStream } from "node:fs";
+
+const execFileAsync = promisify(execFile);
 
 const fileUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: config.maxAdminFileBytes, files: 20 }
+  limits: { fileSize: config.maxAdminFileBytes, files: 20 },
 });
 
 function safeOriginalFilename(value) {
-  const base = String(value || "file").replace(/[\\/]/g, "_").replace(/\.\./g, "_").trim();
+  let filename = String(value || "file");
+
+  // Восстанавливаем UTF-8, если Multer декодировал имя как Latin-1.
+  if (/[\u0080-\u00FF]/.test(filename)) {
+    const decoded = Buffer.from(filename, "latin1").toString("utf8");
+
+    // Используем результат, только если он действительно корректный UTF-8.
+    if (!decoded.includes("\uFFFD")) {
+      filename = decoded;
+    }
+  }
+
+  const base = filename.replace(/[\\/]/g, "_").replace(/\.\./g, "_").trim();
+
   return base.slice(0, 180) || "file";
 }
-
 function findUser(id) {
   return users.get(id);
 }
@@ -34,10 +68,14 @@ export function createAdminRouter() {
   router.post("/users/import", (req, res) => {
     const input = req.body?.users;
     if (!Array.isArray(input) || input.length === 0) {
-      return res.status(400).json({ error: "Передан пустой список пользователей" });
+      return res
+        .status(400)
+        .json({ error: "Передан пустой список пользователей" });
     }
     if (input.length > 1000) {
-      return res.status(413).json({ error: "За один раз можно импортировать не более 1000 пользователей" });
+      return res.status(413).json({
+        error: "За один раз можно импортировать не более 1000 пользователей",
+      });
     }
 
     const created = [];
@@ -49,7 +87,10 @@ export function createAdminRouter() {
       const password = String(item?.password ?? "");
 
       if (!name || !login || !password) {
-        errors.push({ line: index + 1, error: "ФИО, логин и пароль обязательны" });
+        errors.push({
+          line: index + 1,
+          error: "ФИО, логин и пароль обязательны",
+        });
         return;
       }
 
@@ -59,7 +100,7 @@ export function createAdminRouter() {
     res.status(201).json({
       created: created.length,
       users: created,
-      errors
+      errors,
     });
   });
 
@@ -69,15 +110,18 @@ export function createAdminRouter() {
 
     const { name, login, password } = req.body || {};
     if (name !== undefined) {
-      if (!String(name).trim()) return res.status(400).json({ error: "ФИО не может быть пустым" });
+      if (!String(name).trim())
+        return res.status(400).json({ error: "ФИО не может быть пустым" });
       user.name = String(name).trim();
     }
     if (login !== undefined) {
-      if (!String(login).trim()) return res.status(400).json({ error: "Логин не может быть пустым" });
+      if (!String(login).trim())
+        return res.status(400).json({ error: "Логин не может быть пустым" });
       user.login = String(login).trim();
     }
     if (password !== undefined) {
-      if (!String(password)) return res.status(400).json({ error: "Пароль не может быть пустым" });
+      if (!String(password))
+        return res.status(400).json({ error: "Пароль не может быть пустым" });
       user.password = String(password);
     }
 
@@ -107,58 +151,74 @@ export function createAdminRouter() {
     try {
       const files = await readJson(metadataPaths.files, []);
       res.json({
-        files: files.map(file => ({
+        files: files.map((file) => ({
           id: file.id,
           filename: file.filename,
           size: file.size,
-          modifiedAt: file.modifiedAt || file.createdAt
-        }))
+          modifiedAt: file.modifiedAt || file.createdAt,
+        })),
       });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
-  router.post("/files/upload", fileUpload.array("files", 20), async (req, res, next) => {
-    try {
-      if (!req.files?.length) return res.status(400).json({ error: "Не выбраны файлы" });
+  router.post(
+    "/files/upload",
+    fileUpload.array("files", 20),
+    async (req, res, next) => {
+      try {
+        if (!req.files?.length)
+          return res.status(400).json({ error: "Не выбраны файлы" });
 
-      const files = await readJson(metadataPaths.files, []);
-      const added = [];
+        const files = await readJson(metadataPaths.files, []);
+        const added = [];
 
-      for (const uploaded of req.files) {
-        const id = randomId("file");
-        const storedName = `${id}.bin`;
-        await fs.writeFile(safeStoredPath(directories.files, storedName), uploaded.buffer, { flag: "wx" });
+        for (const uploaded of req.files) {
+          const id = randomId("file");
+          const storedName = `${id}.bin`;
+          await fs.writeFile(
+            safeStoredPath(directories.files, storedName),
+            uploaded.buffer,
+            { flag: "wx" },
+          );
 
-        const item = {
-          id,
-          filename: safeOriginalFilename(uploaded.originalname),
-          storedName,
-          size: uploaded.size,
-          mimeType: uploaded.mimetype,
-          createdAt: new Date().toISOString()
-        };
+          const item = {
+            id,
+            filename: safeOriginalFilename(uploaded.originalname),
+            storedName,
+            size: uploaded.size,
+            mimeType: uploaded.mimetype,
+            createdAt: new Date().toISOString(),
+          };
 
-        files.push(item);
-        added.push({ id: item.id, filename: item.filename, size: item.size });
+          files.push(item);
+          added.push({ id: item.id, filename: item.filename, size: item.size });
+        }
+
+        await saveFilesMetadata(files);
+        res.status(201).json({ uploaded: added.length, files: added });
+      } catch (error) {
+        next(error);
       }
-
-      await saveFilesMetadata(files);
-      res.status(201).json({ uploaded: added.length, files: added });
-    } catch (error) { next(error); }
-  });
+    },
+  );
 
   router.get("/files/:filename/download", async (req, res, next) => {
     try {
       const filename = req.params.filename;
       const files = await readJson(metadataPaths.files, []);
-      const file = files.find(item => item.filename === filename || item.id === filename);
+      const file = files.find(
+        (item) => item.filename === filename || item.id === filename,
+      );
       if (!file) return res.status(404).json({ error: "Файл не найден" });
 
       const fullPath = safeStoredPath(directories.files, file.storedName);
       await fs.access(fullPath);
       res.download(fullPath, file.filename);
     } catch (error) {
-      if (error.code === "ENOENT") return res.status(404).json({ error: "Файл не найден" });
+      if (error.code === "ENOENT")
+        return res.status(404).json({ error: "Файл не найден" });
       next(error);
     }
   });
@@ -166,25 +226,37 @@ export function createAdminRouter() {
   router.delete("/files/:filename", async (req, res, next) => {
     try {
       const files = await readJson(metadataPaths.files, []);
-      const index = files.findIndex(item => item.filename === req.params.filename || item.id === req.params.filename);
+      const index = files.findIndex(
+        (item) =>
+          item.filename === req.params.filename ||
+          item.id === req.params.filename,
+      );
       if (index < 0) return res.status(404).json({ error: "Файл не найден" });
 
       const [file] = files.splice(index, 1);
-      await fs.rm(safeStoredPath(directories.files, file.storedName), { force: true });
+      await fs.rm(safeStoredPath(directories.files, file.storedName), {
+        force: true,
+      });
       await saveFilesMetadata(files);
       res.json({ success: true });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.delete("/files", async (_req, res, next) => {
     try {
       const files = await readJson(metadataPaths.files, []);
       for (const file of files) {
-        await fs.rm(safeStoredPath(directories.files, file.storedName), { force: true });
+        await fs.rm(safeStoredPath(directories.files, file.storedName), {
+          force: true,
+        });
       }
       await saveFilesMetadata([]);
       res.json({ success: true, deleted: files.length });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
   // QR REGISTRATION. The QR contains only a short-lived, one-time challenge.
@@ -195,8 +267,14 @@ export function createAdminRouter() {
     const pairingId = challenges.get(challenge);
     const pairing = pairingId ? pairings.get(pairingId) : null;
 
-    if (!pairing || pairing.status !== "pending" || pairing.expiresAt <= Date.now()) {
-      return res.status(404).json({ error: "QR-код недействителен или срок его действия истёк" });
+    if (
+      !pairing ||
+      pairing.status !== "pending" ||
+      pairing.expiresAt <= Date.now()
+    ) {
+      return res
+        .status(404)
+        .json({ error: "QR-код недействителен или срок его действия истёк" });
     }
 
     // Consume challenge immediately: it cannot be scanned again.
@@ -217,10 +295,14 @@ export function createAdminRouter() {
     const pairing = pairings.get(pairingId);
 
     if (!pairing || pairing.expiresAt <= Date.now()) {
-      return res.status(404).json({ error: "Запрос регистрации не найден или истёк" });
+      return res
+        .status(404)
+        .json({ error: "Запрос регистрации не найден или истёк" });
     }
     if (pairing.status !== "scanned") {
-      return res.status(409).json({ error: "QR-код ещё не был проверен или уже обработан" });
+      return res
+        .status(409)
+        .json({ error: "QR-код ещё не был проверен или уже обработан" });
     }
 
     const user = users.get(pairing.userId);
@@ -242,46 +324,154 @@ export function createAdminRouter() {
     try {
       const recordings = await readJson(metadataPaths.recordings, []);
       res.json({
-        recordings: recordings.map(item => ({
+        recordings: recordings.map((item) => ({
           id: item.id,
           userName: item.userName,
           filename: item.filename,
           size: item.size,
           createdAt: item.createdAt,
           status: item.status,
-          chunkCount: item.chunkCount
-        }))
+          chunkCount: item.chunkCount,
+        })),
       });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.get("/recordings/:id/download", async (req, res, next) => {
+    let tempPath = null;
+    let cleaned = false;
+
+    const cleanup = async () => {
+      if (cleaned || !tempPath) return;
+
+      cleaned = true;
+
+      try {
+        await fs.rm(tempPath, { force: true });
+      } catch (error) {
+        console.error("TEMP FILE DELETE ERROR:", error);
+      }
+    };
+
     try {
       const recordings = await readJson(metadataPaths.recordings, []);
-      const recording = recordings.find(item => item.id === req.params.id);
-      if (!recording) return res.status(404).json({ error: "Запись не найдена" });
+      const recording = recordings.find((item) => item.id === req.params.id);
 
-      const fullPath = safeStoredPath(directories.recordings, recording.storedName);
+      if (!recording) {
+        return res.status(404).json({
+          error: "Запись не найдена",
+        });
+      }
+
+      const fullPath = safeStoredPath(
+        directories.recordings,
+        recording.storedName,
+      );
+
       await fs.access(fullPath);
-      res.download(fullPath, recording.filename);
+
+      // Создаём временную директорию.
+      const tmpDir = safeStoredPath(directories.recordings, "tmp");
+
+      await fs.mkdir(tmpDir, { recursive: true });
+
+      // Уникальное имя временного файла.
+      const tempFilename = `.${path.basename(recording.filename)}.${randomUUID()}.final.webm`;
+
+      tempPath = safeStoredPath(tmpDir, tempFilename);
+
+      console.log(`Preparing recording download: ${recording.filename}`);
+
+      // Пересобираем WebM без перекодирования.
+      await execFileAsync(
+        "ffmpeg",
+        [
+          "-y",
+          "-i",
+          fullPath,
+          "-map",
+          "0",
+          "-c",
+          "copy",
+          "-reserve_index_space",
+          "50000",
+          tempPath,
+        ],
+        {
+          timeout: 10 * 60 * 1000,
+          maxBuffer: 10 * 1024 * 1024,
+        },
+      );
+
+      // Проверяем результат.
+      const stats = await fs.stat(tempPath);
+
+      if (!stats.isFile() || stats.size === 0) {
+        throw new Error("FFmpeg created an empty temporary file");
+      }
+
+      console.log(
+        `Finalized recording ready: ${tempFilename} (${stats.size} bytes)`,
+      );
+
+      // Удаляем временный файл после завершения запроса,
+      // включая досрочное отключение клиента.
+      res.on("close", cleanup);
+
+      res.download(tempPath, recording.filename, async (error) => {
+        await cleanup();
+
+        if (error) {
+          console.error("RECORDING DOWNLOAD ERROR:", error);
+
+          if (!res.headersSent) {
+            res.status(500).json({
+              error: "Не удалось скачать запись",
+            });
+          }
+        }
+      });
     } catch (error) {
-      if (error.code === "ENOENT") return res.status(404).json({ error: "Файл записи не найден" });
-      next(error);
+      await cleanup();
+
+      console.error("RECORDING DOWNLOAD PREPARATION ERROR:", error);
+
+      if (res.headersSent) {
+        return res.destroy(error);
+      }
+
+      if (error.code === "ENOENT") {
+        return res.status(404).json({
+          error: "Файл записи не найден",
+        });
+      }
+
+      return res.status(500).json({
+        error: "Не удалось подготовить запись для скачивания",
+      });
     }
   });
 
   router.delete("/recordings/:id", async (req, res, next) => {
     try {
       const recordings = await readJson(metadataPaths.recordings, []);
-      const index = recordings.findIndex(item => item.id === req.params.id);
-      if (index < 0) return res.status(404).json({ error: "Запись не найдена" });
+      const index = recordings.findIndex((item) => item.id === req.params.id);
+      if (index < 0)
+        return res.status(404).json({ error: "Запись не найдена" });
 
       const [recording] = recordings.splice(index, 1);
       activeRecordings.delete(recording.id);
-      await fs.rm(safeStoredPath(directories.recordings, recording.storedName), { force: true });
+      await fs.rm(
+        safeStoredPath(directories.recordings, recording.storedName),
+        { force: true },
+      );
       await saveRecordingsMetadata(recordings);
       res.json({ success: true });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.delete("/recordings", async (_req, res, next) => {
@@ -289,11 +479,16 @@ export function createAdminRouter() {
       const recordings = await readJson(metadataPaths.recordings, []);
       for (const recording of recordings) {
         activeRecordings.delete(recording.id);
-        await fs.rm(safeStoredPath(directories.recordings, recording.storedName), { force: true });
+        await fs.rm(
+          safeStoredPath(directories.recordings, recording.storedName),
+          { force: true },
+        );
       }
       await saveRecordingsMetadata([]);
       res.json({ success: true, deleted: recordings.length });
-    } catch (error) { next(error); }
+    } catch (error) {
+      next(error);
+    }
   });
 
   return router;
