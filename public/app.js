@@ -1,98 +1,370 @@
 let recorder = null;
 let stream = null;
+
 let recordingId = null;
+let recordingName = null;
 
-const startButton = document.getElementById("start");
-const stopButton = document.getElementById("stop");
-const status = document.getElementById("status");
+let nextChunkNumber = 0;
 
-startButton.addEventListener("click", startRecording);
-stopButton.addEventListener("click", stopRecording);
+let isRecording = false;
+let isStopping = false;
 
-async function startRecording() {
-  // Просим пользователя выбрать экран / окно / вкладку
-  stream = await navigator.mediaDevices.getDisplayMedia({
-    video: true,
-    audio: false,
-  });
+const CHUNK_INTERVAL = 10000;
 
-  // Создаём запись на сервере
-  const response = await fetch("/api/recordings/start", {
-    method: "POST",
-  });
+const startButton = document.getElementById("startButton");
 
-  const data = await response.json();
+const stopButton = document.getElementById("stopButton");
 
-  recordingId = data.id;
+const contestLink = document.getElementById("contestLink");
 
-  console.log("Recording ID:", recordingId);
+const recordingNameInput = document.getElementById("recordingName");
 
-  // Создаём MediaRecorder
-  recorder = new MediaRecorder(stream, {
-    mimeType: "video/webm",
-  });
+const logElement = document.getElementById("log");
 
-  // Получаем кусок каждые 5 секунд
-  recorder.addEventListener("dataavailable", async (event) => {
-    if (event.data.size === 0) {
-      return;
-    }
+/*
+    --------------------------------------------------
+    STATUS
+    --------------------------------------------------
+*/
 
-    console.log("Chunk:", Math.round(event.data.size / 1024), "KB");
+function addLog(text, type = "") {
+  const entry = document.createElement("div");
 
-    await uploadChunk(event.data);
-  });
+  entry.className = `log-entry ${type}`;
 
-  recorder.start(5000);
+  entry.textContent = text;
 
-  startButton.disabled = true;
-  stopButton.disabled = false;
+  logElement.appendChild(entry);
 
-  status.textContent = "Идёт запись экрана...";
+  logElement.scrollTop = logElement.scrollHeight;
 }
 
-async function uploadChunk(blob) {
-  const response = await fetch(`/api/recordings/${recordingId}/chunk`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "video/webm",
-    },
-    body: blob,
-  });
-
-  if (!response.ok) {
-    console.error("Ошибка загрузки chunk");
+function setContestLinkActive(active) {
+  if (active) {
+    contestLink.classList.add("active");
+    contestLink.setAttribute("aria-disabled", "false");
+  } else {
+    contestLink.classList.remove("active");
+    contestLink.setAttribute("aria-disabled", "true");
   }
 }
 
-async function stopRecording() {
-  if (!recorder) {
+/*
+    --------------------------------------------------
+    START
+    --------------------------------------------------
+*/
+
+async function startRecording() {
+  if (isRecording) {
     return;
   }
 
-  recorder.stop();
+  const name = recordingNameInput.value.trim();
 
-  // Останавливаем захват экрана
-  stream.getTracks().forEach((track) => {
-    track.stop();
-  });
+  if (!name) {
+    alert("Введите название записи");
 
-  // Сообщаем серверу, что запись закончена
-  await fetch(`/api/recordings/${recordingId}/finish`, {
-    method: "POST",
-  });
+    recordingNameInput.focus();
 
-  startButton.disabled = false;
-  stopButton.disabled = true;
+    return;
+  }
 
-  status.textContent = "Запись остановлена";
+  try {
+    /*
+            Запрашиваем только экран.
 
-  recorder = null;
-  stream = null;
-  recordingId = null;
+            Камера:
+            НЕТ
+
+            Микрофон:
+            НЕТ
+        */
+    addLog("Выберите экран для записи...");
+
+    // stream = await navigator.mediaDevices.getDisplayMedia({
+    //   video: true,
+    //   audio: false,
+    // });
+
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        displaySurface: "monitor",
+        frameRate: { ideal: 15, max: 30 },
+      },
+      audio: false,
+    });
+
+    /*
+            Создаём запись
+            на сервере.
+        */
+    addLog("Создаём запись...");
+
+    const response = await fetch("/api/recordings/start", {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json",
+      },
+
+      body: JSON.stringify({
+        name,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error("Не удалось создать запись");
+    }
+
+    const data = await response.json();
+
+    recordingId = data.id;
+
+    recordingName = data.name;
+
+    nextChunkNumber = 0;
+
+    console.log("Recording ID:", recordingId);
+
+    console.log("Filename:", data.filename);
+
+    /*
+            Создаём MediaRecorder.
+        */
+    recorder = new MediaRecorder(stream, {
+      mimeType: "video/webm",
+      videoBitsPerSecond: 500000, // По умолчанию 2500000
+    });
+
+    /*
+            ------------------------------------------------
+            CHUNK
+            ------------------------------------------------
+        */
+
+    recorder.addEventListener("dataavailable", async (event) => {
+      if (!event.data || event.data.size === 0) {
+        return;
+      }
+
+      const chunkNumber = nextChunkNumber++;
+
+      await uploadChunk(event.data, chunkNumber);
+    });
+
+    /*
+            Когда запись полностью остановлена.
+        */
+    recorder.addEventListener("stop", async () => {
+      await finishRecording();
+    });
+
+    /*
+            Пользователь может нажать
+            "Stop sharing" в браузере.
+        */
+    const videoTrack = stream.getVideoTracks()[0];
+
+    if (videoTrack) {
+      videoTrack.addEventListener("ended", () => {
+        if (isRecording && !isStopping) {
+          stopRecording();
+        }
+      });
+    }
+
+    /*
+            Запускаем запись.
+
+            Примерно каждые 5 секунд
+            будет приходить chunk.
+        */
+    recorder.start(CHUNK_INTERVAL);
+
+    isRecording = true;
+    isStopping = false;
+
+    startButton.disabled = true;
+    stopButton.disabled = false;
+
+    recordingNameInput.disabled = true;
+
+    setContestLinkActive(true);
+
+    addLog(`Идёт запись: ${recordingName}`);
+  } catch (error) {
+    console.error(error);
+
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+    }
+
+    stream = null;
+    recorder = null;
+    recordingId = null;
+
+    isRecording = false;
+    isStopping = false;
+
+    setContestLinkActive(false);
+
+    addLog("Запись не запущена");
+  }
 }
 
+/*
+    --------------------------------------------------
+    UPLOAD CHUNK
+    --------------------------------------------------
+*/
+
+async function uploadChunk(blob, chunkNumber) {
+  if (!recordingId) {
+    return;
+  }
+
+  try {
+    addLog(`Идёт запись. Отправка chunk ${chunkNumber}...`);
+
+    const response = await fetch(`/api/recordings/${recordingId}/chunk`, {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "video/webm",
+
+        "X-Chunk-Number": String(chunkNumber),
+      },
+
+      body: blob,
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    await response.json();
+
+    addLog(`Идёт запись: ${recordingName}`);
+  } catch (error) {
+    console.error(`Ошибка chunk ${chunkNumber}:`, error);
+
+    addLog(`Ошибка отправки chunk ${chunkNumber}`);
+  }
+}
+
+/*
+    --------------------------------------------------
+    STOP
+    --------------------------------------------------
+*/
+
+function stopRecording() {
+  if (!recorder || !isRecording || isStopping) {
+    return;
+  }
+
+  isStopping = true;
+
+  addLog("Останавливаем запись...");
+
+  /*
+        stop() вызовет последний
+        dataavailable.
+    */
+  recorder.stop();
+
+  /*
+        Останавливаем screen capture.
+    */
+  if (stream) {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+}
+
+/*
+    --------------------------------------------------
+    FINISH
+    --------------------------------------------------
+*/
+
+async function finishRecording() {
+  if (!recordingId) {
+    return;
+  }
+
+  const id = recordingId;
+
+  try {
+    /*
+            Даём последнему chunk
+            немного времени на отправку.
+
+            Для текущего простого MVP
+            этого достаточно при нормальной сети.
+        */
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    addLog("Завершаем запись...");
+
+    const response = await fetch(`/api/recordings/${id}/finish`, {
+      method: "POST",
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    console.log("Finished:", data);
+
+    addLog(`Готово: ${data.filename}`);
+  } catch (error) {
+    console.error(error);
+
+    addLog("Ошибка завершения записи");
+  } finally {
+    recorder = null;
+    stream = null;
+    recordingId = null;
+    recordingName = null;
+
+    nextChunkNumber = 0;
+
+    isRecording = false;
+    isStopping = false;
+
+    startButton.disabled = false;
+    stopButton.disabled = true;
+
+    recordingNameInput.disabled = false;
+
+    setContestLinkActive(false);
+  }
+}
+
+/*
+    --------------------------------------------------
+    BEFORE UNLOAD
+    --------------------------------------------------
+*/
+
 window.addEventListener("beforeunload", (event) => {
+  if (!isRecording) {
+    return;
+  }
+
   event.preventDefault();
   event.returnValue = "";
 });
+
+/*
+    --------------------------------------------------
+    BUTTONS
+    --------------------------------------------------
+*/
+
+startButton.addEventListener("click", startRecording);
+
+stopButton.addEventListener("click", stopRecording);
