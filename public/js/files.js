@@ -3,7 +3,6 @@ import { $, escapeHtml, formatSize } from "./ui.js";
 
 export async function loadUserFiles() {
   const container = $("filesList");
-  container.innerHTML = `<p class="muted">Загрузка...</p>`;
 
   try {
     const { data } = await api("/files");
@@ -36,9 +35,7 @@ export async function loadUserFiles() {
   }
 }
 
-$("refreshFilesButton").addEventListener("click", loadUserFiles);
-
-$("filesList").addEventListener("click", async event => {
+$("filesList").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-download-file]");
   if (!button) return;
 
