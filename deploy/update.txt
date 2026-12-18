@@ -1,0 +1,106 @@
+
+#!/bin/bash
+set -Eeuo pipefail
+
+PROJECT_DIR="/opt/recorder"
+BACKUP_DIR="/tmp/recorder-update-backup"
+REPO_BRANCH="main"
+
+echo "======================================"
+echo "       recorder UPDATE"
+echo "======================================"
+
+# Проверка Docker
+if ! command -v docker >/dev/null 2>&1; then
+    echo "ERROR: Docker не установлен."
+    exit 1
+fi
+
+if ! docker compose version >/dev/null 2>&1; then
+    echo "ERROR: Docker Compose не установлен."
+    exit 1
+fi
+
+# Проверка проекта
+if [ ! -d "$PROJECT_DIR/.git" ]; then
+    echo "ERROR: Git-проект не найден: $PROJECT_DIR"
+    exit 1
+fi
+
+cd "$PROJECT_DIR"
+
+# Определение текущей ветки
+CURRENT_BRANCH=$(git branch --show-current)
+
+if [ -z "$CURRENT_BRANCH" ]; then
+    echo "ERROR: Не удалось определить Git-ветку."
+    exit 1
+fi
+
+echo "Ветка: $CURRENT_BRANCH"
+
+# Проверка конфигурационных файлов
+for file in docker/nginx.conf docker-compose.yml .env; do
+    if [ ! -f "$file" ]; then
+        echo "ERROR: Не найден файл $file"
+        exit 1
+    fi
+done
+
+# Создание резервной копии
+echo "[1/6] Сохраняю конфигурацию..."
+
+rm -rf "$BACKUP_DIR"
+mkdir -p "$BACKUP_DIR/docker"
+
+cp docker/nginx.conf "$BACKUP_DIR/docker/nginx.conf"
+cp docker-compose.yml "$BACKUP_DIR/docker-compose.yml"
+cp .env "$BACKUP_DIR/.env"
+
+# Остановка проекта
+echo "[2/6] Останавливаю Docker Compose..."
+
+docker compose down --remove-orphans
+
+# Получение обновлений
+echo "[3/6] Загружаю новую версию из Git..."
+
+git fetch origin
+git reset --hard "origin/$CURRENT_BRANCH"
+
+# Восстановление конфигурации
+echo "[4/6] Восстанавливаю твои настройки..."
+
+cp "$BACKUP_DIR/docker/nginx.conf" docker/nginx.conf
+cp "$BACKUP_DIR/docker-compose.yml" docker-compose.yml
+cp "$BACKUP_DIR/.env" .env
+
+# Проверка Compose
+docker compose config -q
+
+# Пересборка
+echo "[5/6] Пересобираю Docker..."
+
+docker compose build --no-cache
+
+# Запуск
+echo "[6/6] Запускаю новую версию..."
+
+docker compose up -d --force-recreate --remove-orphans
+
+# Проверка
+echo ""
+echo "======================================"
+echo "         СТАТУС КОНТЕЙНЕРОВ"
+echo "======================================"
+
+docker compose ps
+
+echo ""
+echo "======================================"
+echo "       ОБНОВЛЕНИЕ ЗАВЕРШЕНО"
+echo "======================================"
+
+rm -rf "$BACKUP_DIR"
+
+echo "Сайт: https://liquidcodesystem.ru"

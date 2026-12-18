@@ -1,128 +1,116 @@
 <!doctype html>
 <html lang="ru">
-
 <head>
-  <meta charset="UTF-8" />
-
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
   <title>Screen Recorder</title>
-
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      max-width: 700px;
-      margin: 50px auto;
-      padding: 20px;
-    }
-
-    input {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 12px;
-      margin-bottom: 15px;
-      font-size: 16px;
-    }
-
-    button {
-      padding: 12px 20px;
-      margin-right: 10px;
-      cursor: pointer;
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    #status {
-      margin-top: 20px;
-      padding: 15px;
-      background: #f1f1f1;
-    }
-
-    .log {
-      margin-top: 20px;
-      padding: 10px 14px;
-      height: 180px;
-      overflow-y: auto;
-      box-sizing: border-box;
-      background: #f5f5f5;
-      border: 1px solid #e0e0e0;
-      border-radius: 5px;
-      font-size: 13px;
-      color: #777;
-    }
-
-    .log-entry {
-      padding: 4px 0;
-      line-height: 1.4;
-    }
-
-    .log-entry.error {
-      color: #a66;
-    }
-
-    .log-entry.success {
-      color: #687;
-    }
-
-    #contestLink {
-      color: #707070;
-      text-decoration: none;
-      cursor: not-allowed;
-      pointer-events: none;
-      opacity: 0.5;
-      user-select: none;
-    }
-
-    #contestLink.active {
-      color: #007bff;
-      cursor: pointer;
-      pointer-events: auto;
-      opacity: 1;
-      user-select: auto;
-    }
-  </style>
+  <link rel="stylesheet" href="/css/main.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script type="module" src="/js/app.js"></script>
 </head>
-
 <body>
-  <h1>Запись экрана</h1>
+  <main class="app">
+    <header class="app-header">
+      <div>
+        <h1>Screen Recorder</h1>
+        <p class="muted">Система записи экрана</p>
+      </div>
+      <div id="headerUser" class="header-user hidden">
+        <span id="headerUserName"></span>
+        <button id="logoutButton" class="button button-light button-small">Выйти</button>
+      </div>
+    </header>
 
-  <div>
-    Примеры названия:
-    <div>КТбо1-10 Иванов Иван Иванович Тест</div>
-    <div>КТбо1-10 Иванов Иван Иванович Лаба</div>
-  </div>
+    <div id="globalStatus" class="status" role="status">Загрузка...</div>
 
-  <br />
-  <br />
+    <!-- AUTH SCREEN -->
+    <section id="authScreen" class="screen">
+      <div class="panel narrow">
+        <h2>Вход</h2>
+        <p class="muted">Найди себя в списке и выбери свою учётную запись.</p>
+        <label class="field">
+          <span>Поиск по ФИО</span>
+          <input id="userSearch" type="search" autocomplete="off" placeholder="Начни вводить фамилию или имя">
+        </label>
+        <div id="usersList" class="users-list">
+          <p class="muted">Загрузка пользователей...</p>
+        </div>
+      </div>
+    </section>
 
-  <span>
-    Ссылка на контест:
-    <a id="contestLink" href="https://official.contest.yandex.ru/contest/105743/" target="_blank"
-      rel="noopener noreferrer">
-      https://official.contest.yandex.ru/contest/105743/
-    </a>
-  </span>
+    <!-- PAIRING SCREEN -->
+    <section id="pairingScreen" class="screen hidden">
+      <div class="panel narrow center">
+        <h2>Привязка устройства</h2>
+        <p>Пользователь: <strong id="pairingUserName"></strong></p>
+        <p class="muted">Покажи этот QR-код администратору. После подтверждения вход произойдёт автоматически.</p>
+        <div id="pairingQr" class="qr-box"></div>
+        <div id="pairingState" class="status status-neutral">Создание запроса...</div>
+        <button id="cancelPairingButton" class="button button-light">Назад</button>
+      </div>
+    </section>
 
-  <br />
-  <br />
-  <br />
+    <!-- MAIN SCREEN -->
+    <section id="mainScreen" class="screen hidden">
+      <div class="welcome">
+        <div>
+          <h2 id="welcomeName">Личный кабинет</h2>
+          <p class="muted">Управление записью экрана и файлами</p>
+        </div>
+      </div>
 
-  <input id="recordingName" type="text" maxlength="200" placeholder="Название записи" />
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <h3>Запись экрана</h3>
+            <p class="muted">Название записи будет сформировано автоматически по твоему ФИО.</p>
+          </div>
+          <span id="recorderState" class="pill">Не записывается</span>
+        </div>
 
-  <div>
-    <button id="startButton" type="button">Начать запись</button>
+        <div class="recorder-controls">
+          <button id="startRecordingButton" class="button button-primary">Начать запись</button>
+          <button id="stopRecordingButton" class="button button-danger" disabled>Остановить запись</button>
+        </div>
 
-    <button id="stopButton" type="button" disabled>Остановить запись</button>
-  </div>
+        <div class="recording-info">
+          <span>Длительность: <strong id="recordingDuration">00:00:00</strong></span>
+          <span>Отправлено фрагментов: <strong id="uploadedChunks">0</strong></span>
+        </div>
+        <div id="recordingLog" class="event-log" aria-live="polite">
+          <div class="muted">Журнал событий записи пуст.</div>
+        </div>
+      </section>
 
-  <div id="log" class="log">
-    <div class="log-entry">Готов к записи</div>
-  </div>
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <h3>Данные для сторонней системы</h3>
+            <p class="muted">Эти логин и пароль не используются для входа в Recorder.</p>
+          </div>
+          <button id="refreshCredentialsButton" class="button button-light button-small">Обновить</button>
+        </div>
+        <div id="credentialsContent" class="credentials">
+          <p class="muted">Загрузка данных...</p>
+        </div>
+      </section>
 
-  <script src="/app.js"></script>
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <h3>Дополнительные файлы</h3>
+            <p class="muted">Файлы, которые администратор разместил для пользователей.</p>
+          </div>
+          <button id="refreshFilesButton" class="button button-light button-small">Обновить</button>
+        </div>
+        <div id="filesList" class="files-list">
+          <p class="muted">Загрузка списка файлов...</p>
+        </div>
+      </section>
+    </section>
+
+    <footer class="footer">Screen Recorder</footer>
+  </main>
 </body>
-
 </html>

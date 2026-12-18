@@ -1,0 +1,59 @@
+
+#!/bin/bash
+set -e
+
+DOMAIN="liquidcodesystem.ru"
+PROJECT_DIR="/opt/recorder"
+
+echo "=== 1. Остановка проекта ==="
+if [ -d "$PROJECT_DIR" ]; then
+    cd "$PROJECT_DIR"
+    docker compose down --volumes --remove-orphans 2>/dev/null || true
+fi
+
+echo "=== 2. Остановка и удаление всех Docker-контейнеров ==="
+if command -v docker >/dev/null 2>&1; then
+    docker ps -aq | xargs -r docker rm -f
+    docker image ls -aq | sort -u | xargs -r docker image rm -f
+    docker volume ls -q | xargs -r docker volume rm -f
+    docker network ls -q --filter type=custom | xargs -r docker network rm
+fi
+
+echo "=== 3. Удаление проекта ==="
+rm -rf "$PROJECT_DIR"
+
+echo "=== 4. Удаление SSL-сертификата ==="
+if command -v certbot >/dev/null 2>&1; then
+    certbot delete --cert-name "$DOMAIN" --non-interactive 2>/dev/null || true
+fi
+
+echo "=== 5. Остановка Docker ==="
+systemctl stop docker docker.socket containerd 2>/dev/null || true
+
+echo "=== 6. Удаление Docker ==="
+apt-get purge -y \
+    docker-ce \
+    docker-ce-cli \
+    containerd.io \
+    docker-buildx-plugin \
+    docker-compose-plugin \
+    docker.io \
+    docker-compose \
+    containerd 2>/dev/null || true
+
+rm -rf /var/lib/docker
+rm -rf /var/lib/containerd
+rm -rf /etc/docker
+
+echo "=== 7. Удаление Certbot ==="
+apt-get purge -y certbot python3-certbot-nginx python3-certbot-apache 2>/dev/null || true
+rm -rf /etc/letsencrypt
+rm -rf /var/lib/letsencrypt
+rm -rf /var/log/letsencrypt
+
+echo "=== 8. Очистка пакетов ==="
+apt-get autoremove -y
+apt-get autoclean
+
+echo "=== ГОТОВО ==="
+echo "Проект, Docker и SSL-сертификаты удалены."

@@ -1,197 +1,353 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
 
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Admin — Screen Recorder</title>
 
-    <title>Admin — Screen Recorder</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1200px;
+      margin: 40px auto;
+      padding: 20px;
+    }
 
-    <style>
+    h1 {
+      margin-bottom: 10px;
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+    }
+
+    button {
+      padding: 10px 16px;
+      cursor: pointer;
+      border: 1px solid #ccc;
+      background: white;
+      border-radius: 5px;
+    }
+
+    button:hover {
+      background: #f5f5f5;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .danger {
+      background: #d93025;
+      color: white;
+      border-color: #d93025;
+    }
+
+    .danger:hover {
+      background: #b3261e;
+    }
+
+    .primary {
+      background: #1a73e8;
+      color: white;
+      border-color: #1a73e8;
+    }
+
+    .primary:hover {
+      background: #1557b0;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 25px;
+    }
+
+    .navigation {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 20px 0;
+      border-bottom: 1px solid #ddd;
+      padding-bottom: 15px;
+    }
+
+    .navigation button.active {
+      background: #1a73e8;
+      color: white;
+      border-color: #1a73e8;
+    }
+
+    .section {
+      display: none;
+    }
+
+    .section.active {
+      display: block;
+    }
+
+    #status {
+      margin-bottom: 20px;
+      padding: 12px;
+      background: #f1f1f1;
+      border-radius: 5px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .toolbar input,
+    .toolbar select,
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      box-sizing: border-box;
+      padding: 10px 12px;
+      font-size: 15px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+
+    .toolbar input {
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .panel {
+      border: 1px solid #ddd;
+      border-radius: 7px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+
+    .panel h2,
+    .panel h3 {
+      margin-top: 0;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 130px;
+      resize: vertical;
+      margin: 10px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 12px;
+      border-bottom: 1px solid #ddd;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    th {
+      background: #f5f5f5;
+    }
+
+    td {
+      overflow-wrap: anywhere;
+    }
+
+    .actions {
+      white-space: nowrap;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 40px;
+      color: #777;
+    }
+
+    .download {
+      display: inline-block;
+      padding: 8px 12px;
+      border-radius: 5px;
+      background: #1a73e8;
+      color: white;
+      text-decoration: none;
+    }
+
+    .download:hover {
+      background: #1557b0;
+    }
+
+    .muted {
+      color: #777;
+    }
+
+    .inline {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .field input {
+      width: 100%;
+    }
+
+    .storage-usage {
+      margin-top: 10px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .storage-usage.warning {
+      color: #f57c00;
+    }
+
+    .storage-usage.danger {
+      color: #d93025;
+    }
+
+    #qr-reader {
+      width: 100%;
+      max-width: 420px;
+      margin: 15px 0;
+    }
+
+    .request-card {
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 15px;
+      margin: 12px 0;
+    }
+
+    @media (max-width: 700px) {
       body {
-        font-family: Arial, sans-serif;
-        max-width: 1100px;
-        margin: 40px auto;
-        padding: 20px;
-      }
-
-      h1 {
-        margin-bottom: 10px;
+        margin: 10px auto;
+        padding: 12px;
       }
 
       .top {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 20px;
-        margin-bottom: 25px;
-      }
-
-      button {
-        padding: 10px 16px;
-        cursor: pointer;
-        border: 1px solid #ccc;
-        background: white;
-        border-radius: 5px;
-      }
-
-      button:hover {
-        background: #f5f5f5;
-      }
-
-      .danger {
-        background: #d93025;
-        color: white;
-        border-color: #d93025;
-      }
-
-      .danger:hover {
-        background: #b3261e;
-      }
-
-      .download {
-        background: #1a73e8;
-        color: white;
-        border-color: #1a73e8;
-        text-decoration: none;
-        display: inline-block;
-        padding: 8px 12px;
-        border-radius: 5px;
-      }
-
-      .download:hover {
-        background: #1557b0;
+        flex-direction: column;
+        align-items: stretch;
       }
 
       table {
-        width: 100%;
-        border-collapse: collapse;
+        font-size: 13px;
       }
 
       th,
       td {
-        padding: 12px;
-        border-bottom: 1px solid #ddd;
-        text-align: left;
-        vertical-align: middle;
+        padding: 8px 5px;
       }
 
-      th {
-        background: #f5f5f5;
+      .actions button {
+        margin: 3px 0;
       }
 
-      .filename {
-        word-break: break-word;
-      }
-
-      .actions {
-        white-space: nowrap;
-      }
-
-      .empty {
-        text-align: center;
-        padding: 40px;
-        color: #777;
-      }
-
-      #status {
-        margin-bottom: 15px;
-        padding: 12px;
-        background: #f1f1f1;
-        border-radius: 5px;
-      }
-
-      @media (max-width: 700px) {
-        .top {
-          flex-direction: column;
-          align-items: stretch;
-        }
-
-        table {
-          font-size: 14px;
-        }
-
-        th:nth-child(2),
-        td:nth-child(2),
-        th:nth-child(3),
-        td:nth-child(3) {
-          display: none;
-        }
-      }
-
-      .filters {
-        display: flex;
-        gap: 10px;
-        margin-bottom: 20px;
-      }
-
-      .filters input {
+      .navigation button {
         flex: 1;
-        box-sizing: border-box;
-        padding: 10px 12px;
-        font-size: 15px;
-        border: 1px solid #ccc;
-        border-radius: 5px;
       }
+    }
+  </style>
 
-      .filters select {
-        padding: 10px 12px;
-        font-size: 15px;
-        border: 1px solid #ccc;
-        border-radius: 5px;
-        background: white;
-      }
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/admin.js" defer></script>
+  <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/users.js" defer></script>
+  <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/files.js" defer></script>
+  <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/registration.js" defer></script>
+  <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/recordings.js" defer></script>
+</head>
 
-      @media (max-width: 700px) {
-        .filters {
-          flex-direction: column;
-        }
-      }
+<body>
+  <div class="top">
+    <div>
+      <h1>Админ-панель</h1>
+      <div id="status">Подключение...</div>
+    </div>
+    <button id="refreshAllButton">Обновить данные</button>
+  </div>
 
-      .storage-usage {
-        margin-top: 10px;
-        font-size: 18px;
-        font-weight: 700;
-      }
+  <nav class="navigation">
+    <button class="active" data-section="users">Пользователи</button>
+    <button data-section="files">Файлы</button>
+    <button data-section="registration">Регистрация QR</button>
+    <button data-section="recordings">Записи</button>
+  </nav>
 
-      .storage-usage.warning {
-        color: #f57c00;
-      }
+  <!-- USERS -->
+  <section id="users" class="section active">
+    <h2>Пользователи</h2>
 
-      .storage-usage.danger {
-        color: #d93025;
-      }
-    </style>
-  </head>
+    <div class="panel">
+      <h3>Добавить пользователей</h3>
+      <p class="muted">Формат: ФИО | логин | пароль. Один пользователь на строку.</p>
+      <textarea id="usersImportInput"
+        placeholder="Иванов Иван Иванович | ivanov | password123&#10;Петров Пётр Петрович | petrov | password456"></textarea>
+      <button class="primary" id="importUsersButton">Добавить пользователей</button>
+    </div>
 
-  <body>
+    <div class="toolbar">
+      <input id="usersFilterInput" placeholder="Поиск по ФИО, логину или ID..." />
+      <button id="refreshUsersButton">Обновить</button>
+    </div>
+
+    <div id="usersCount">Пользователей: 0</div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>ФИО</th>
+          <th>Логин</th>
+          <th>Пароль</th>
+          <th>Токен</th>
+          <th>Действия</th>
+        </tr>
+      </thead>
+      <tbody id="usersTableBody"></tbody>
+    </table>
+  </section>
+
+  <!-- FILES -->
+  <section id="files" class="section">
+    <h2>Файлы для пользователей</h2>
+
+    <div class="panel">
+      <h3>Загрузить файлы</h3>
+      <input id="fileUploadInput" type="file" multiple />
+      <button class="primary" id="uploadFilesButton">Загрузить</button>
+    </div>
+
     <div class="top">
       <div>
-        <h1>Админ-панель</h1>
         <div id="fileCount">Файлов: 0</div>
         <div id="storageUsage" class="storage-usage">Занято: 0 GB / 30 GB</div>
       </div>
-
-      <div>
-        <button id="refreshButton">Обновить</button>
-
-        <button id="deleteAllButton" class="danger">Удалить все файлы</button>
-      </div>
+      <button id="refreshFilesButton">Обновить</button>
     </div>
 
-    <div id="status">Загрузка...</div>
-
-    <div class="filters">
-      <input
-        id="filterInput"
-        type="text"
-        placeholder="Фильтр по названию файла..."
-      />
-
-      <select id="sortSelect">
+    <div class="toolbar">
+      <input id="filesFilterInput" placeholder="Фильтр по названию файла..." />
+      <select id="filesSortSelect">
         <option value="asc">Название: А → Я</option>
         <option value="desc">Название: Я → А</option>
       </select>
+      <button id="deleteAllFilesButton" class="danger">Удалить все файлы</button>
     </div>
 
     <table>
@@ -203,10 +359,56 @@
           <th>Действия</th>
         </tr>
       </thead>
-
       <tbody id="filesTableBody"></tbody>
     </table>
+  </section>
 
-    <script src="/7fK29xQm8Lp4Vn2Za6RtYw3Hs9Ec/admin.js"></script>
-  </body>
+  <!-- REGISTRATION -->
+  <section id="registration" class="section">
+    <h2>Регистрация пользователей</h2>
+
+    <div class="panel">
+      <p>Открой сканер и наведи камеру на QR-код пользователя.</p>
+      <button class="primary" id="startScannerButton">Запустить сканер</button>
+      <button id="stopScannerButton">Остановить сканер</button>
+      <div id="qr-reader"></div>
+      <div id="scannerStatus" class="muted">Сканер не запущен</div>
+    </div>
+
+    <div class="panel">
+      <h3>Запрос на регистрацию</h3>
+      <div id="registrationRequest">
+        <p class="muted">Ожидание QR-кода...</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECORDINGS -->
+  <section id="recordings" class="section">
+    <h2>Записи экрана</h2>
+
+    <div class="toolbar">
+      <input id="recordingsFilterInput" placeholder="Поиск по ФИО..." />
+      <button id="refreshRecordingsButton">Обновить</button>
+      <button id="deleteAllRecordingsButton" class="danger">Удалить все записи</button>
+    </div>
+
+    <div id="recordingsCount">Записей: 0</div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Пользователь</th>
+          <th>Название</th>
+          <th>Размер</th>
+          <th>Дата</th>
+          <th>Действия</th>
+        </tr>
+      </thead>
+      <tbody id="recordingsTableBody"></tbody>
+    </table>
+  </section>
+
+</body>
+
 </html>
