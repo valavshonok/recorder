@@ -8,7 +8,6 @@ const scannerStatus = document.getElementById("scannerStatus");
 const registrationRequest = document.getElementById("registrationRequest");
 const qrReader = document.getElementById("qr-reader");
 const startScannerButton = document.getElementById("startScannerButton");
-const stopScannerButton = document.getElementById("stopScannerButton");
 
 let scannerOverlay;
 let readerPlaceholder;
@@ -26,9 +25,6 @@ function createScannerOverlay() {
         ← Назад
       </button>
       <div class="scanner-header-title">Сканирование QR-кода</div>
-      <button type="button" id="scannerStopButton" class="scanner-stop">
-        Остановить
-      </button>
     </div>
 
     <div class="scanner-camera-area">
@@ -65,9 +61,6 @@ function createScannerOverlay() {
   document
     .getElementById("scannerBackButton")
     .addEventListener("click", closeScanner);
-  document
-    .getElementById("scannerStopButton")
-    .addEventListener("click", stopScanner);
 
   addScannerStyles();
 }
@@ -461,8 +454,6 @@ function cancelRegistration() {
 }
 
 startScannerButton.addEventListener("click", startScanner);
-
-stopScannerButton.addEventListener("click", stopScanner);
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && scannerOverlay?.classList.contains("is-open")) {
