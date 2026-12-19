@@ -146,6 +146,31 @@ export function createAdminRouter() {
     res.json({ success: true });
   });
 
+  router.delete("/users", (req, res) => {
+    const deleted = users.size;
+
+    // Удаляем токены всех пользователей.
+    for (const user of users.values()) {
+      if (user.token) {
+        tokenToUser.delete(user.token);
+      }
+    }
+
+    // Удаляем все ожидающие QR-регистрации.
+    for (const [id, pairing] of pairings) {
+      challenges.delete(pairing.challenge);
+      pairings.delete(id);
+    }
+
+    // Удаляем всех пользователей.
+    users.clear();
+
+    res.json({
+      success: true,
+      deleted,
+    });
+  });
+
   // FILES
   router.get("/files", async (_req, res, next) => {
     try {

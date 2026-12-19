@@ -112,6 +112,42 @@ document
   });
 
 document
+  .getElementById("deleteAllUsersButton")
+  .addEventListener("click", async () => {
+    const confirmed = confirm(
+      "Вы действительно хотите удалить всех пользователей?",
+    );
+
+    if (!confirmed) return;
+
+    // Дополнительное подтверждение.
+    const secondConfirmed = confirm(
+      "Вы действительно хотите удалить всех пользователей?\n\nЭто действие невозможно отменить.",
+    );
+
+    if (!secondConfirmed) return;
+
+    const button = document.getElementById("deleteAllUsersButton");
+
+    try {
+      button.disabled = true;
+      button.textContent = "Удаление...";
+
+      const result = await adminRequest("/users", {
+        method: "DELETE",
+      });
+
+      await loadUsers();
+    } catch (error) {
+      console.error(error);
+      alert(`Ошибка удаления: ${error.message}`);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Удалить всех пользователей";
+    }
+  });
+
+document
   .getElementById("usersTableBody")
   .addEventListener("click", async (event) => {
     const copyButton = event.target.closest("[data-copy-token]");
