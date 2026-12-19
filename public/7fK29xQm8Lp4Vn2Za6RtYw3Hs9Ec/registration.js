@@ -15,54 +15,66 @@ let statusPlaceholder;
 let requestPlaceholder;
 
 function createScannerOverlay() {
-  if (scannerOverlay) return;
+  if (!scannerOverlay) {
+    scannerOverlay = document.createElement("div");
+    scannerOverlay.id = "scannerOverlay";
+    scannerOverlay.innerHTML = `
+      <div class="scanner-header">
+        <button type="button" id="scannerBackButton" class="scanner-back">
+          ← Назад
+        </button>
+        <div class="scanner-header-title">Сканирование QR-кода</div>
+      </div>
 
-  scannerOverlay = document.createElement("div");
-  scannerOverlay.id = "scannerOverlay";
-  scannerOverlay.innerHTML = `
-    <div class="scanner-header">
-      <button type="button" id="scannerBackButton" class="scanner-back">
-        ← Назад
-      </button>
-      <div class="scanner-header-title">Сканирование QR-кода</div>
-    </div>
+      <div class="scanner-camera-area">
+        <div id="scannerCameraFrame"></div>
+      </div>
 
-    <div class="scanner-camera-area">
-      <div id="scannerCameraFrame"></div>
-    </div>
+      <div class="scanner-bottom-panel">
+        <div id="scannerStatusHost"></div>
+        <div id="scannerRequestHost"></div>
+      </div>
+    `;
 
-    <div class="scanner-bottom-panel">
-      <div id="scannerStatusHost"></div>
-      <div id="scannerRequestHost"></div>
-    </div>
-  `;
+    document.body.appendChild(scannerOverlay);
 
-  document.body.appendChild(scannerOverlay);
+    document
+      .getElementById("scannerBackButton")
+      .addEventListener("click", closeScanner);
 
-  readerPlaceholder = document.createComment("qr-reader-placeholder");
-  statusPlaceholder = document.createComment("scanner-status-placeholder");
-  requestPlaceholder = document.createComment(
-    "registration-request-placeholder",
-  );
+    addScannerStyles();
+  }
 
-  qrReader.parentNode.insertBefore(readerPlaceholder, qrReader);
-  scannerStatus.parentNode.insertBefore(statusPlaceholder, scannerStatus);
-  registrationRequest.parentNode.insertBefore(
-    requestPlaceholder,
-    registrationRequest,
-  );
+  // Создаём placeholder только при первом переносе элементов.
+  if (!readerPlaceholder) {
+    readerPlaceholder = document.createComment("qr-reader-placeholder");
+    qrReader.parentNode.insertBefore(readerPlaceholder, qrReader);
+  }
 
-  document.getElementById("scannerCameraFrame").appendChild(qrReader);
-  document.getElementById("scannerStatusHost").appendChild(scannerStatus);
-  document
-    .getElementById("scannerRequestHost")
-    .appendChild(registrationRequest);
+  if (!statusPlaceholder) {
+    statusPlaceholder = document.createComment("scanner-status-placeholder");
+    scannerStatus.parentNode.insertBefore(statusPlaceholder, scannerStatus);
+  }
 
-  document
-    .getElementById("scannerBackButton")
-    .addEventListener("click", closeScanner);
+  if (!requestPlaceholder) {
+    requestPlaceholder = document.createComment(
+      "registration-request-placeholder",
+    );
 
-  addScannerStyles();
+    registrationRequest.parentNode.insertBefore(
+      requestPlaceholder,
+      registrationRequest,
+    );
+  }
+
+  // При каждом открытии гарантированно переносим элементы в overlay.
+  const cameraFrame = document.getElementById("scannerCameraFrame");
+  const statusHost = document.getElementById("scannerStatusHost");
+  const requestHost = document.getElementById("scannerRequestHost");
+
+  cameraFrame.appendChild(qrReader);
+  statusHost.appendChild(scannerStatus);
+  requestHost.appendChild(registrationRequest);
 }
 
 function addScannerStyles() {

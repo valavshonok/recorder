@@ -16,6 +16,13 @@ let durationTimer = null;
 let isStopping = false;
 let isFinalized = false;
 
+function handleBeforeUnload(event) {
+  if (mediaRecorder?.state === "recording" || recordingId) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+}
+
 function log(message) {
   const container = $("recordingLog");
   const empty = container.querySelector(".muted");
@@ -158,6 +165,8 @@ async function startRecording() {
 
     mediaRecorder.start(5000);
 
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
     recordingStartedAt = Date.now();
 
     durationTimer = setInterval(updateDuration, 1000);
@@ -292,6 +301,8 @@ async function stopRecording() {
     });
 
     isFinalized = true;
+
+    window.removeEventListener("beforeunload", handleBeforeUnload);
 
     log("Все фрагменты отправлены. Запись сохранена.");
 
