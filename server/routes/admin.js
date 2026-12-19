@@ -385,18 +385,7 @@ export function createAdminRouter() {
 
       await execFileAsync(
         "ffmpeg",
-        [
-          "-y",
-          "-i",
-          fullPath,
-          "-map",
-          "0",
-          "-c",
-          "copy",
-          "-reserve_index_space",
-          "50000",
-          tempPath,
-        ],
+        ["-y", "-i", fullPath, "-c", "copy", tempPath],
         {
           timeout: 10 * 60 * 1000,
           maxBuffer: 10 * 1024 * 1024,

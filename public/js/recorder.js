@@ -140,9 +140,11 @@ async function startRecording() {
         `Получен фрагмент ${index} (${Math.round(event.data.size / 1024)} КБ)`,
       );
 
-      flushChunkQueue().catch((error) => {
-        log(`Ошибка отправки: ${error.message}`);
-      });
+      if (!chunkFlushPromise) {
+        flushChunkQueue().catch((error) => {
+          log(`Ошибка отправки: ${error.message}`);
+        });
+      }
     });
 
     mediaRecorder.addEventListener("error", (event) => {
@@ -189,14 +191,13 @@ async function startRecording() {
 }
 
 async function uploadChunk(blob, index) {
-  const form = new FormData();
-
-  form.append("chunk", blob, `chunk-${index}.webm`);
-  form.append("index", String(index));
-
   await api(`/recordings/${encodeURIComponent(recordingId)}/chunks`, {
     method: "POST",
-    body: form,
+    headers: {
+      "Content-Type": "video/webm",
+      "X-Chunk-Number": String(index),
+    },
+    body: blob,
   });
 
   uploadedCount++;

@@ -1,6 +1,8 @@
 import { Router } from "express";
-import multer from "multer";
+import express from "express";
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
+
 import { randomId } from "../state.js";
 import { config } from "../config.js";
 
@@ -12,15 +14,27 @@ import {
   safeStoredPath,
 } from "../storage.js";
 
-const chunkUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: config.maxRecordingChunkBytes,
-    files: 1,
-  },
+const activeRecordings = new Map();
+
+// Принимаем обычное бинарное тело запроса, а не multipart/form-data.
+const chunkUpload = express.raw({
+  type: ["video/webm", "application/octet-stream"],
+  limit: config.maxRecordingChunkBytes,
 });
 
-const activeRecordings = new Map();
+let metadataQueue = Promise.resolve();
+
+function updateMetadata(callback) {
+  const operation = metadataQueue.then(async () => {
+    const items = await readJson(metadataPaths.recordings, []);
+    const result = await callback(items);
+    await saveRecordingsMetadata(items);
+    return result;
+  });
+
+  metadataQueue = operation.catch(() => {});
+  return operation;
+}
 
 function safeName(value) {
   return (
@@ -37,6 +51,10 @@ async function findRecording(id) {
   return items.find((item) => item.id === id);
 }
 
+function getChunkHash(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
 export function createRecordingsRouter() {
   const router = Router();
 
@@ -44,7 +62,6 @@ export function createRecordingsRouter() {
   router.post("/recordings/start", async (req, res, next) => {
     try {
       const id = randomId("rec");
-
       const createdAt = new Date().toISOString();
 
       const filename = `${safeName(req.user.name)}_${Date.now()}_${id}.webm`;
@@ -71,17 +88,16 @@ export function createRecordingsRouter() {
         chunkCount: 0,
       };
 
-      const items = await readJson(metadataPaths.recordings, []);
-
-      items.push(metadata);
-
-      await saveRecordingsMetadata(items);
+      await updateMetadata((items) => {
+        items.push(metadata);
+      });
 
       activeRecordings.set(id, {
         userId: req.user.id,
         storedName,
         nextChunk: 0,
         queue: Promise.resolve(),
+        hashes: new Map(),
         status: "recording",
       });
 
@@ -93,24 +109,16 @@ export function createRecordingsRouter() {
     }
   });
 
-  // UPLOAD CHUNK
+  // UPLOAD BINARY CHUNK
   router.post(
     "/recordings/:recordingId/chunks",
-    chunkUpload.single("chunk"),
+    chunkUpload,
     async (req, res, next) => {
       try {
         const id = req.params.recordingId;
-
         const active = activeRecordings.get(id);
 
-        const metadata = await findRecording(id);
-
-        if (
-          !metadata ||
-          metadata.userId !== req.user.id ||
-          !active ||
-          active.userId !== req.user.id
-        ) {
+        if (!active || active.userId !== req.user.id) {
           return res.status(404).json({
             error: "Активная запись не найдена",
           });
@@ -122,13 +130,13 @@ export function createRecordingsRouter() {
           });
         }
 
-        if (!req.file) {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
           return res.status(400).json({
             error: "Не передан фрагмент записи",
           });
         }
 
-        const index = Number(req.body?.index);
+        const index = Number(req.get("X-Chunk-Number"));
 
         if (!Number.isInteger(index) || index < 0) {
           return res.status(400).json({
@@ -136,20 +144,28 @@ export function createRecordingsRouter() {
           });
         }
 
-        // Проверяем порядок и сериализуем операции записи.
-        const operation = active.queue.then(async () => {
-          if (active.status !== "recording") {
-            const error = new Error("Запись уже завершается");
+        const buffer = req.body;
+        const hash = getChunkHash(buffer);
 
-            error.status = 409;
-            throw error;
+        const operation = active.queue.then(async () => {
+          // Повторная отправка уже успешно записанного чанка.
+          if (index < active.nextChunk) {
+            if (active.hashes.get(index) !== hash) {
+              const error = new Error(
+                "Повторно отправленный фрагмент отличается от оригинала",
+              );
+              error.status = 409;
+              throw error;
+            }
+
+            return;
           }
 
+          // Не принимаем фрагменты с пропущенными индексами.
           if (index !== active.nextChunk) {
             const error = new Error(
               `Ожидался фрагмент ${active.nextChunk}, получен ${index}`,
             );
-
             error.status = 409;
             throw error;
           }
@@ -159,20 +175,22 @@ export function createRecordingsRouter() {
             active.storedName,
           );
 
-          await fs.appendFile(fullPath, req.file.buffer);
+          // Сначала физическая запись, затем обновление счётчиков.
+          await fs.appendFile(fullPath, buffer);
 
-          active.nextChunk++;
+          await updateMetadata((items) => {
+            const item = items.find((recording) => recording.id === id);
 
-          const items = await readJson(metadataPaths.recordings, []);
+            if (!item) {
+              throw new Error("Метаданные записи не найдены");
+            }
 
-          const item = items.find((recording) => recording.id === id);
-
-          if (item) {
-            item.size += req.file.size;
+            item.size += buffer.length;
             item.chunkCount++;
+          });
 
-            await saveRecordingsMetadata(items);
-          }
+          active.hashes.set(index, hash);
+          active.nextChunk++;
         });
 
         active.queue = operation.catch(() => {});
@@ -193,7 +211,6 @@ export function createRecordingsRouter() {
   router.post("/recordings/:recordingId/finalize", async (req, res, next) => {
     try {
       const id = req.params.recordingId;
-
       const metadata = await findRecording(id);
 
       if (!metadata || metadata.userId !== req.user.id) {
@@ -202,7 +219,6 @@ export function createRecordingsRouter() {
         });
       }
 
-      // Повторный finalize уже завершённой записи.
       if (metadata.status === "completed") {
         return res.json({
           success: true,
@@ -220,29 +236,26 @@ export function createRecordingsRouter() {
         });
       }
 
-      // Блокируем новые чанки.
-      if (active.status === "recording") {
-        active.status = "finalizing";
-      }
+      // Запрещаем принимать новые чанки.
+      active.status = "finalizing";
 
-      // Дожидаемся всех принятых чанков.
+      // Все ранее принятые чанки должны завершить запись.
       await active.queue;
 
-      const items = await readJson(metadataPaths.recordings, []);
+      const item = await updateMetadata((items) => {
+        const recording = items.find((entry) => entry.id === id);
 
-      const item = items.find((recording) => recording.id === id);
+        if (!recording) {
+          throw new Error("Метаданные записи не найдены");
+        }
 
-      if (!item) {
-        throw new Error("Метаданные записи не найдены");
-      }
+        recording.status = "completed";
+        recording.completedAt = new Date().toISOString();
 
-      item.status = "completed";
-      item.completedAt = new Date().toISOString();
-
-      await saveRecordingsMetadata(items);
+        return recording;
+      });
 
       active.status = "completed";
-
       activeRecordings.delete(id);
 
       res.json({
