@@ -24,7 +24,7 @@ export const config = {
   port: positiveNumber(process.env.PORT, 3000),
   nodeEnv: process.env.NODE_ENV || "development",
   adminSecretPath,
-  externalSystemUrl: "https://official.contest.yandex.ru/contest/105743/",
+  externalSystemUrl: "https://aip2026.contest.codeforces.com/",
   dataDir: path.resolve(projectRoot, process.env.DATA_DIR || "./data"),
   publicDir: path.resolve(projectRoot, process.env.PUBLIC_DIR || "./public"),
   maxAdminFileBytes:
